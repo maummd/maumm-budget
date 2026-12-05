@@ -1,0 +1,58 @@
+rules_version = '2';
+// 마음 가계부 보안 규칙
+//  - 가정(homes/{hid})은 그 가정 구성원만 읽어요.
+//  - 부모(parent)는 가정 설정 · 모든 내역 · 자산을 읽고 고쳐요.
+//  - 자녀(child)는 내가 적은 내역만 읽고 쓰고, 자산 · 설정은 못 봐요.
+//  - inbox는 로그인 없이(아이폰 단축어) '가정 열쇠'가 맞을 때 새로 넣기만 할 수 있어요. 읽기는 부모만.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function mem(hid) { return get(/databases/$(database)/documents/homes/$(hid)/members/$(request.auth.uid)); }
+    function isMember(hid) { return signedIn() && exists(/databases/$(database)/documents/homes/$(hid)/members/$(request.auth.uid)); }
+    function isParent(hid) { return isMember(hid) && mem(hid).data.role == 'parent'; }
+
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+    match /joinCodes/{code} {
+      allow get: if signedIn();
+      allow create: if signedIn();
+      allow update, delete: if signedIn() && isParent(resource.data.hid);
+    }
+    match /homes/{hid} {
+      allow read: if isMember(hid);
+      allow create: if signedIn() && request.resource.data.owner == request.auth.uid;
+      allow update: if isParent(hid);
+      allow delete: if isParent(hid) && resource.data.owner == request.auth.uid;
+
+      match /members/{uid} {
+        allow read: if isMember(hid);
+        // 처음 만든 사람(owner) 또는 초대 코드를 아는 사람이 자기 자신을 넣어요
+        allow create: if signedIn() && uid == request.auth.uid && (
+          getAfter(/databases/$(database)/documents/homes/$(hid)).data.owner == request.auth.uid
+          || (request.resource.data.code is string && get(/databases/$(database)/documents/homes/$(hid)).data.joinCode == request.resource.data.code
+              && request.resource.data.role in ['parent', 'child']));
+        allow update: if isParent(hid) || (signedIn() && uid == request.auth.uid && request.resource.data.role == resource.data.role);
+        allow delete: if isParent(hid) || (signedIn() && uid == request.auth.uid);
+      }
+      match /tx/{id} {
+        allow read: if isParent(hid) || (isMember(hid) && resource.data.who == request.auth.uid);
+        allow create: if isParent(hid) || (isMember(hid) && request.resource.data.who == request.auth.uid);
+        allow update: if isParent(hid) || (isMember(hid) && resource.data.who == request.auth.uid && request.resource.data.who == request.auth.uid);
+        allow delete: if isParent(hid) || (isMember(hid) && resource.data.who == request.auth.uid);
+      }
+      match /assets/{m} {
+        allow read, write: if isParent(hid);
+      }
+      match /secret/{d} {
+        allow read, write: if isParent(hid) || (signedIn() && getAfter(/databases/$(database)/documents/homes/$(hid)).data.owner == request.auth.uid);
+      }
+      match /inbox/{id} {
+        allow read, delete: if isParent(hid);
+        allow create: if request.resource.data.key is string
+          && request.resource.data.key == get(/databases/$(database)/documents/homes/$(hid)/secret/ingest).data.key
+          && request.resource.data.t is string && request.resource.data.t.size() < 2000;
+      }
+    }
+  }
+}

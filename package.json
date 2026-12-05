@@ -1,0 +1,16 @@
+{
+  "name": "maumm-budget",
+  "version": "1.0.0",
+  "private": true,
+  "description": "마음 가계부 (maumm.org)",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:local": "LOCAL=1 node build.mjs"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.2",
+    "firebase": "^11.10.0",
+    "pdfjs-dist": "^4.10.38"
+  }
+}

@@ -1,0 +1,8 @@
+node_modules/
+android/app/build/
+android/.gradle/
+*.jks
+*.xlsx
+*.xls
+*.csv
+.DS_Store
