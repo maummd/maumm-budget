@@ -65,6 +65,7 @@
 .mai h3{margin:0 0 8px;font-size:18px}.mai .m{color:#5B6B66;font-size:13px}.mai input{width:100%;box-sizing:border-box;font:inherit;padding:11px;border:1.5px solid #CFD8D3;border-radius:12px}
 .mai .ft{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}.mai .ft button{flex:1 1 calc(33% - 8px);min-width:84px;white-space:normal;word-break:keep-all;line-height:1.3;padding:8px 6px;min-height:46px;border:0;border-radius:14px;font:inherit;font-weight:700;cursor:pointer;background:var(--mai,#2F6B5E);color:#fff}.mai .ft button.g{background:#EEF2F0;color:#1B2623}.mai .ft button.main{flex:1 1 100%;order:-1;font-size:16px}
 .mai .out.md{white-space:normal}.mai .out.md h3{font-size:15px;margin:10px 0 4px}.mai .out.md p{margin:4px 0}.mai .out.md ul,.mai .out.md ol{margin:4px 0 6px;padding-left:20px}.mai .out{white-space:pre-wrap;background:#F6F8F7;border-radius:12px;padding:12px;margin-top:10px;font-size:14.5px;line-height:1.65}.mai .note{background:#FFF8E6;border:1px solid #F0D9A0;border-radius:12px;padding:10px;font-size:13px;margin:10px 0}
+.mai .top{position:sticky;top:-18px;z-index:2;background:#fff;margin:-18px -18px 6px;padding:14px 52px 6px 18px}.mai .xx{position:absolute;right:10px;top:10px;width:38px;height:38px;border:0;border-radius:50%;background:#EEF2F0;font-size:18px;cursor:pointer;color:#1B2623}.mai .qb{background:var(--mai,#2F6B5E);color:#fff;border-radius:14px 14px 4px 14px;padding:8px 12px;margin:12px 0 0 auto;max-width:88%;width:fit-content;white-space:pre-wrap;font-size:14.5px}.mai .fu{display:flex;gap:6px;margin-top:10px}.mai .fu textarea{flex:1;font:inherit;font-size:15px;padding:9px 10px;border:1.5px solid #CFD8D3;border-radius:12px;min-height:44px;max-height:140px;resize:vertical}.mai .fu button{border:0;border-radius:12px;background:var(--mai,#2F6B5E);color:#fff;font:inherit;font-weight:700;padding:0 14px;cursor:pointer}
 .mai ol{padding-left:20px;margin:6px 0}.mai a{color:#2F6B5E;font-weight:700}.mai .spin{display:inline-block;width:16px;height:16px;border:2px solid #cfd8d3;border-top-color:#2F6B5E;border-radius:50%;animation:mai-s 1s linear infinite;vertical-align:-3px;margin-right:6px}@keyframes mai-s{to{transform:rotate(360deg)}}`;
   function sheet(html, color) {
     if (!document.getElementById('mai-css')) { const s = document.createElement('style'); s.id = 'mai-css'; s.textContent = CSS; document.head.appendChild(s); }
@@ -128,22 +129,37 @@
   // 분석 창: build() → {prompt, names, system}
   function panel(opt) {
     if (!get(KEY)) { setup({ color: opt.color, onChange: (ok) => ok && panel(opt) }); return; }
-    const sh = sheet(`<h3>🤖 ${esc(opt.title || 'AI 분석')}</h3>${opt.intro ? `<p class="m">${esc(opt.intro)}</p>` : ''}
-      <div class="out" id="mai-out"><span class="spin"></span>분석 중… (10~30초)</div>
+    // 위에 늘 보이는 ✕ · 답 아래 '이어서 묻기'(대화처럼) · ⭐ 내 질문 저장(opt.onFav)
+    const sh = sheet(`<div class="top"><h3 style="margin:0">🤖 ${esc(opt.title || 'AI 분석')}</h3><button class="xx" id="mai-xx" aria-label="닫기">✕</button></div>${opt.intro ? `<p class="m">${esc(opt.intro)}</p>` : ''}
+      <div id="mai-thread"><div class="out" id="mai-out"><span class="spin"></span>분석 중… (10~30초)</div></div>
+      ${opt.followUp === false ? '' : `<div class="fu"><textarea id="mai-fq" rows="1" placeholder="이어서 물어보기… (예: 더 쉽게 설명해 줘 / 근거 조문만 다시)"></textarea><button id="mai-fs">보내기</button></div>`}
       <p class="m" id="mai-msg" style="color:#B3261E"></p><p class="m" style="margin-top:8px">AI가 만든 참고용 초안이에요. 사실 · 표현을 꼭 확인해 주세요. 이름 · 연락처는 가리고 보냈어요.</p>
-      <div class="ft">${opt.onUse ? `<button class="main" id="mai-use">✅ ${esc(opt.useLabel || '이 내용 넣기')}</button>` : ''}<button class="g" id="mai-cp">📋 복사</button><button class="g" id="mai-ex">📥 저장·공유</button><button class="g" id="mai-re">🔄 다시</button><button class="g" id="mai-x" style="flex-basis:100%">닫기</button></div>`, opt.color);
-    const out = sh.querySelector('#mai-out'); let text = '';
+      <div class="ft">${opt.onUse ? `<button class="main" id="mai-use">✅ ${esc(opt.useLabel || '이 내용 넣기')}</button>` : ''}${opt.onFav ? '<button class="g" id="mai-fav">⭐ 내 질문에 저장</button>' : ''}<button class="g" id="mai-cp">📋 복사</button><button class="g" id="mai-ex">📥 저장·공유</button><button class="g" id="mai-re">🔄 다시</button><button class="g" id="mai-x" style="flex-basis:100%">닫기</button></div>`, opt.color);
+    const thread = sh.querySelector('#mai-thread'); let out = sh.querySelector('#mai-out'); let text = ''; let base = null; const turns = [];
+    const all = () => [text, ...turns.map((t) => `\n\n❓ ${t.q}\n\n${t.a}`)].join('');
     const run = async () => {
+      turns.length = 0; thread.querySelectorAll('.qb,.out.f').forEach((x) => x.remove());
       out.innerHTML = '<span class="spin"></span>분석 중… (10~30초)'; text = '';
-      try { const b = await opt.build(); if (!b || !b.prompt) { out.textContent = b && b.empty ? b.empty : '분석할 자료가 없어요.'; return; }
+      try { const b = await opt.build(); base = b; if (!b || !b.prompt) { out.textContent = b && b.empty ? b.empty : '분석할 자료가 없어요.'; return; }
         text = await ask(b.prompt, { names: b.names || opt.names, system: b.system, extra: b.extra }); if (typeof (b.unmask || opt.unmask) === 'function') text = (b.unmask || opt.unmask)(text); out.innerHTML = toHtml(text); out.classList.add('md'); }
       catch (e) { out.textContent = '⚠️ ' + e.message; if (e.code === 'nokey') setup({ color: opt.color }); }
     };
-    sh.querySelector('#mai-x').onclick = close;
+    const follow = async () => {
+      const ta = sh.querySelector('#mai-fq'); const q = (ta.value || '').trim(); if (!q || !base || !text) return; ta.value = '';
+      const qb = document.createElement('div'); qb.className = 'qb'; qb.textContent = q; thread.appendChild(qb);
+      const o = document.createElement('div'); o.className = 'out f'; o.innerHTML = '<span class="spin"></span>생각하는 중…'; thread.appendChild(o); o.scrollIntoView({ block: 'nearest' });
+      const hist = [`[처음 요청]\n${String(base.prompt).slice(0, 6000)}`, `[처음 답]\n${text.slice(0, 6000)}`, ...turns.slice(-4).map((t) => `[추가 질문]\n${t.q}\n[답]\n${t.a.slice(0, 3000)}`)].join('\n\n');
+      try { let a = await ask(`${hist}\n\n[이어지는 질문]\n${q}\n\n앞의 대화를 이어서, 이 질문에만 알맞게 답하세요.`, { names: base.names || opt.names, system: base.system, extra: base.extra });
+        if (typeof (base.unmask || opt.unmask) === 'function') a = (base.unmask || opt.unmask)(a); turns.push({ q, a }); o.innerHTML = toHtml(a); o.classList.add('md'); }
+      catch (e) { o.textContent = '⚠️ ' + e.message; }
+    };
+    sh.querySelector('#mai-x').onclick = close; sh.querySelector('#mai-xx').onclick = close;
     sh.querySelector('#mai-re').onclick = run;
-    sh.querySelector('#mai-cp').onclick = () => { if (!text) return; (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => { sh.querySelector('#mai-cp').textContent = '✅ 복사함'; }, () => {}); };
-    sh.querySelector('#mai-ex').onclick = async (ev) => { if (!text) return; const b = ev.currentTarget; b.disabled = true; try { await exportText(opt.title || 'AI 분석', text, opt.color); } catch (e) { toastLike(sh, '⚠️ ' + e.message); } b.disabled = false; };
-    const u = sh.querySelector('#mai-use'); if (u) u.onclick = () => { if (text) { opt.onUse(text); close(); } };
+    const fs = sh.querySelector('#mai-fs'); if (fs) { fs.onclick = follow; sh.querySelector('#mai-fq').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); follow(); } }); }
+    const fv = sh.querySelector('#mai-fav'); if (fv) fv.onclick = () => { if (!text) return; opt.onFav({ answer: all(), turns: turns.map((t) => t.q) }); fv.textContent = '⭐ 저장했어요'; };
+    sh.querySelector('#mai-cp').onclick = () => { if (!text) return; (navigator.clipboard ? navigator.clipboard.writeText(all()) : Promise.reject()).then(() => { sh.querySelector('#mai-cp').textContent = '✅ 복사함'; }, () => {}); };
+    sh.querySelector('#mai-ex').onclick = async (ev) => { if (!text) return; const b = ev.currentTarget; b.disabled = true; try { await exportText(opt.title || 'AI 분석', all(), opt.color); } catch (e) { toastLike(sh, '⚠️ ' + e.message); } b.disabled = false; };
+    const u = sh.querySelector('#mai-use'); if (u) u.onclick = () => { if (text) { opt.onUse(turns.length ? turns[turns.length - 1].a : text); close(); } };
     run();
   }
   // ---------- 🎙 녹음 · 음성 파일 → 받아쓰기 ----------
